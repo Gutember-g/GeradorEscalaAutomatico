@@ -42,6 +42,12 @@ public class Colaborador {
     @JoinColumn(name = "organizacao_id", nullable = false)
     private Organizacao organizacao;
 
+    @Column(name = "perfil_disponibilidade")
+    private String perfilDisponibilidade = "SEM_RESTRICAO";
+
+    @Column(name = "horarios_domingo")
+    private String horariosDomingo;
+
     public Colaborador() {
     }
 
@@ -108,6 +114,22 @@ public class Colaborador {
         this.organizacao = organizacao;
     }
 
+    public String getPerfilDisponibilidade() {
+        return perfilDisponibilidade != null ? perfilDisponibilidade : "SEM_RESTRICAO";
+    }
+
+    public void setPerfilDisponibilidade(String perfilDisponibilidade) {
+        this.perfilDisponibilidade = perfilDisponibilidade != null ? perfilDisponibilidade : "SEM_RESTRICAO";
+    }
+
+    public String getHorariosDomingo() {
+        return horariosDomingo;
+    }
+
+    public void setHorariosDomingo(String horariosDomingo) {
+        this.horariosDomingo = horariosDomingo;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -132,6 +154,8 @@ public class Colaborador {
         private List<Long> naoTrabalharCom = new ArrayList<>();
         private List<Long> preferenciaTrabalharCom = new ArrayList<>();
         private Organizacao organizacao;
+        private String perfilDisponibilidade = "SEM_RESTRICAO";
+        private String horariosDomingo;
 
         public Builder id(Long id) {
             this.id = id;
@@ -163,8 +187,21 @@ public class Colaborador {
             return this;
         }
 
+        public Builder perfilDisponibilidade(String perfilDisponibilidade) {
+            this.perfilDisponibilidade = perfilDisponibilidade;
+            return this;
+        }
+
+        public Builder horariosDomingo(String horariosDomingo) {
+            this.horariosDomingo = horariosDomingo;
+            return this;
+        }
+
         public Colaborador build() {
-            return new Colaborador(id, nome, telefone, naoTrabalharCom, preferenciaTrabalharCom, organizacao);
+            Colaborador c = new Colaborador(id, nome, telefone, naoTrabalharCom, preferenciaTrabalharCom, organizacao);
+            c.setPerfilDisponibilidade(perfilDisponibilidade);
+            c.setHorariosDomingo(horariosDomingo);
+            return c;
         }
     }
 }

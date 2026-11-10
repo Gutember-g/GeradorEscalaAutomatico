@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -43,6 +46,7 @@ public class ColaboradorController {
     private final EventoRepository eventoRepository;
     private final DisponibilidadeRepository disponibilidadeRepository;
     private final OrganizacaoRepository organizacaoRepository;
+    private static final ObjectMapper objectMapper = new ObjectMapper();
 
     public ColaboradorController(ColaboradorRepository colaboradorRepository, EventoRepository eventoRepository,
                                  DisponibilidadeRepository disponibilidadeRepository, OrganizacaoRepository organizacaoRepository) {
@@ -198,6 +202,12 @@ public class ColaboradorController {
                 .map(colaborador -> {
                     colaborador.setNome(dto.getNome());
                     colaborador.setTelefone(dto.getTelefone());
+                    if (dto.getPerfilDisponibilidade() != null) {
+                        colaborador.setPerfilDisponibilidade(dto.getPerfilDisponibilidade());
+                    }
+                    if (dto.getHorariosDomingo() != null) {
+                        colaborador.setHorariosDomingo(serializeHorariosDomingo(dto.getHorariosDomingo()));
+                    }
                     if (dto.getNaoTrabalharCom() != null) {
                         colaborador.setNaoTrabalharCom(dto.getNaoTrabalharCom());
                     }
@@ -339,8 +349,16 @@ public class ColaboradorController {
         Long tenantId = SecurityUtils.getCurrentTenantId();
         return colaboradorRepository.findByIdAndOrganizacaoId(id, tenantId)
                 .map(colaborador -> {
+                    boolean alterouDivergencia = false;
+                    String perfilAtual = colaborador.getPerfilDisponibilidade();
+                    boolean ehPresetFixo = perfilAtual != null 
+                            && !"SEM_RESTRICAO".equalsIgnoreCase(perfilAtual) 
+                            && !"PERSONALIZADO".equalsIgnoreCase(perfilAtual);
+
                     for (DisponibilidadeDTO dto : dtos) {
-                        eventoRepository.findByIdAndOrganizacaoId(dto.getEventoId(), tenantId).ifPresent(evento -> {
+                        var eventoOpt = eventoRepository.findByIdAndOrganizacaoId(dto.getEventoId(), tenantId);
+                        if (eventoOpt.isPresent()) {
+                            Evento evento = eventoOpt.get();
                             Disponibilidade disp = disponibilidadeRepository.findByOrganizacaoIdAndColaboradorIdAndEventoId(tenantId, id, dto.getEventoId())
                                     .orElseGet(() -> Disponibilidade.builder()
                                             .colaborador(colaborador)
@@ -352,11 +370,88 @@ public class ColaboradorController {
 
                             disp.setIndisponivel(dto.isIndisponivel());
                             disponibilidadeRepository.save(disp);
-                        });
+
+                            if (ehPresetFixo && !alterouDivergencia) {
+                                boolean compativelComPreset = isDisponivelPeloPreset(colaborador, evento);
+                                boolean enviadoDisponivel = !dto.isIndisponivel();
+                                if (compativelComPreset != enviadoDisponivel) {
+                                    alterouDivergencia = true;
+                                }
+                            }
+                        }
                     }
+
+                    if (alterouDivergencia) {
+                        colaborador.setPerfilDisponibilidade("PERSONALIZADO");
+                        colaboradorRepository.save(colaborador);
+                    }
+
                     return ResponseEntity.ok().<Void>build();
                 })
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PatchMapping("/{id}/perfil")
+    public ResponseEntity<?> atualizarPerfil(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> payload) {
+        Long tenantId = SecurityUtils.getCurrentTenantId();
+        return colaboradorRepository.findByIdAndOrganizacaoId(id, tenantId)
+                .map(colaborador -> {
+                    if (payload.containsKey("perfilDisponibilidade")) {
+                        Object p = payload.get("perfilDisponibilidade");
+                        colaborador.setPerfilDisponibilidade(p != null ? p.toString() : "SEM_RESTRICAO");
+                    }
+                    if (payload.containsKey("horariosDomingo")) {
+                        Object raw = payload.get("horariosDomingo");
+                        if (raw instanceof List) {
+                            List<?> list = (List<?>) raw;
+                            List<String> strList = list.stream().map(Object::toString).collect(Collectors.toList());
+                            colaborador.setHorariosDomingo(serializeHorariosDomingo(strList));
+                        } else if (raw == null) {
+                            colaborador.setHorariosDomingo(null);
+                        }
+                    }
+                    Colaborador salvo = colaboradorRepository.save(colaborador);
+                    return ResponseEntity.ok(convertToDTOSimples(salvo));
+                })
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    public static class PerfilLoteDTO {
+        private List<Long> ids = new ArrayList<>();
+        private String perfilDisponibilidade;
+        private List<String> horariosDomingo;
+
+        public List<Long> getIds() { return ids; }
+        public void setIds(List<Long> ids) { this.ids = ids; }
+        public String getPerfilDisponibilidade() { return perfilDisponibilidade; }
+        public void setPerfilDisponibilidade(String perfilDisponibilidade) { this.perfilDisponibilidade = perfilDisponibilidade; }
+        public List<String> getHorariosDomingo() { return horariosDomingo; }
+        public void setHorariosDomingo(List<String> horariosDomingo) { this.horariosDomingo = horariosDomingo; }
+    }
+
+    @PostMapping("/perfil-em-lote")
+    public ResponseEntity<?> atualizarPerfilEmLote(@RequestBody PerfilLoteDTO dto) {
+        Long tenantId = SecurityUtils.getCurrentTenantId();
+        if (dto.getIds() == null || dto.getIds().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Nenhum colaborador selecionado."));
+        }
+        List<Colaborador> colaboradores = colaboradorRepository.findByOrganizacaoId(tenantId)
+                .stream()
+                .filter(c -> dto.getIds().contains(c.getId()))
+                .collect(Collectors.toList());
+
+        for (Colaborador c : colaboradores) {
+            if (dto.getPerfilDisponibilidade() != null) {
+                c.setPerfilDisponibilidade(dto.getPerfilDisponibilidade());
+            }
+            if (dto.getHorariosDomingo() != null) {
+                c.setHorariosDomingo(serializeHorariosDomingo(dto.getHorariosDomingo()));
+            }
+        }
+        colaboradorRepository.saveAll(colaboradores);
+        return ResponseEntity.ok(Map.of("message", "Perfis atualizados com sucesso.", "count", colaboradores.size()));
     }
 
     // ─── Helpers de conversão ──────────────────────────────────────────────────────────────
@@ -386,6 +481,8 @@ public class ColaboradorController {
                 .telefone(c.getTelefone())
                 .naoTrabalharCom(new ArrayList<>(ntc))
                 .preferenciaTrabalharCom(new ArrayList<>(ptc))
+                .perfilDisponibilidade(c.getPerfilDisponibilidade())
+                .horariosDomingo(parseHorariosDomingo(c.getHorariosDomingo()))
                 .build();
     }
 
@@ -400,6 +497,8 @@ public class ColaboradorController {
                 .telefone(c.getTelefone())
                 .naoTrabalharCom(c.getNaoTrabalharCom() != null ? c.getNaoTrabalharCom() : new ArrayList<>())
                 .preferenciaTrabalharCom(c.getPreferenciaTrabalharCom() != null ? c.getPreferenciaTrabalharCom() : new ArrayList<>())
+                .perfilDisponibilidade(c.getPerfilDisponibilidade())
+                .horariosDomingo(parseHorariosDomingo(c.getHorariosDomingo()))
                 .build();
     }
 
@@ -410,6 +509,129 @@ public class ColaboradorController {
                 .telefone(dto.getTelefone())
                 .naoTrabalharCom(dto.getNaoTrabalharCom())
                 .preferenciaTrabalharCom(dto.getPreferenciaTrabalharCom())
+                .perfilDisponibilidade(dto.getPerfilDisponibilidade())
+                .horariosDomingo(serializeHorariosDomingo(dto.getHorariosDomingo()))
                 .build();
+    }
+
+    private List<String> parseHorariosDomingo(String json) {
+        if (json == null || json.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return new ArrayList<>();
+        }
+    }
+
+    private String serializeHorariosDomingo(List<String> list) {
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(list);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean isDisponivelPeloPreset(Colaborador c, Evento evento) {
+        if (c == null || evento == null || evento.getData() == null) {
+            return true;
+        }
+        String perfil = c.getPerfilDisponibilidade();
+        if (perfil == null || perfil.isBlank()) {
+            return true;
+        }
+        String p = normalizarPerfil(perfil);
+        if ("SEM_RESTRICAO".equals(p) || "PERSONALIZADO".equals(p)) {
+            return true;
+        }
+
+        java.time.DayOfWeek day = evento.getData().getDayOfWeek();
+        java.time.LocalTime hora = evento.getHoraInicio();
+
+        switch (p) {
+            case "SOMENTE_DOMINGOS":
+                return day == java.time.DayOfWeek.SUNDAY;
+
+            case "SOMENTE_DOMINGOS_HORARIOS":
+                if (day != java.time.DayOfWeek.SUNDAY) {
+                    return false;
+                }
+                List<String> horarios = parseHorariosDomingo(c.getHorariosDomingo());
+                if (horarios.isEmpty() || hora == null) {
+                    return true;
+                }
+                String horaFormatada = String.format("%02d:%02d", hora.getHour(), hora.getMinute());
+                return horarios.stream().anyMatch(h -> normalizarHora(h).equals(horaFormatada));
+
+            case "FINS_DE_SEMANA":
+                return day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY;
+
+            case "SOMENTE_SEXTA_NOITE":
+                if (day != java.time.DayOfWeek.FRIDAY) {
+                    return false;
+                }
+                return hora != null && !hora.isBefore(java.time.LocalTime.of(18, 0));
+
+            case "SEXTA_NOITE_FINS_DE_SEMANA":
+                if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) {
+                    return true;
+                }
+                if (day == java.time.DayOfWeek.FRIDAY) {
+                    return hora != null && !hora.isBefore(java.time.LocalTime.of(18, 0));
+                }
+                return false;
+
+            default:
+                return true;
+        }
+    }
+
+    private String normalizarPerfil(String perfil) {
+        if (perfil == null) return "SEM_RESTRICAO";
+        String s = perfil.trim().toUpperCase()
+                .replace("Á", "A")
+                .replace("É", "E")
+                .replace("Í", "I")
+                .replace("Ó", "O")
+                .replace("Ú", "U")
+                .replace("Ç", "C")
+                .replace("Ã", "A")
+                .replace("Õ", "O");
+
+        if (s.contains("DOMINGOS") && (s.contains("HORARIO") || s.contains("ESPECIFICO"))) {
+            return "SOMENTE_DOMINGOS_HORARIOS";
+        }
+        if (s.contains("SOMENTE DOMINGO") || s.contains("SOMENTE_DOMINGO")) {
+            return "SOMENTE_DOMINGOS";
+        }
+        if (s.contains("SEXTA") && s.contains("FIM") || s.contains("FINS") || s.contains("SABADO")) {
+            return "SEXTA_NOITE_FINS_DE_SEMANA";
+        }
+        if (s.contains("SEXTA")) {
+            return "SOMENTE_SEXTA_NOITE";
+        }
+        if (s.contains("FIM") || s.contains("FINS") || (s.contains("SABADO") && s.contains("DOMINGO"))) {
+            return "FINS_DE_SEMANA";
+        }
+        if (s.contains("PERSONALIZADO")) {
+            return "PERSONALIZADO";
+        }
+        return "SEM_RESTRICAO";
+    }
+
+    private String normalizarHora(String h) {
+        if (h == null) return "";
+        String clean = h.trim();
+        if (clean.length() == 4 && clean.charAt(1) == ':') {
+            clean = "0" + clean;
+        }
+        if (clean.length() >= 5) {
+            return clean.substring(0, 5);
+        }
+        return clean;
     }
 }

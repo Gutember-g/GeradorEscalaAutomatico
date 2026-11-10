@@ -298,6 +298,12 @@ export const colaboradorService = {
 
   salvarDisponibilidade: (id: number, data: Disponibilidade[]) =>
     api.post<void>(`/colaboradores/${id}/disponibilidade`, data).then(res => res.data),
+
+  atualizarPerfil: (id: number, perfilDisponibilidade: string, horariosDomingo?: string[]) =>
+    api.patch<Colaborador>(`/colaboradores/${id}/perfil`, { perfilDisponibilidade, horariosDomingo }).then(res => res.data),
+
+  atualizarPerfilEmLote: (ids: number[], perfilDisponibilidade: string, horariosDomingo?: string[]) =>
+    api.post<{ message: string; count: number }>('/colaboradores/perfil-em-lote', { ids, perfilDisponibilidade, horariosDomingo }).then(res => res.data),
 };
 
 export const eventoService = {

@@ -15,6 +15,8 @@ import br.com.gutemberg.meuprojeto.repository.EscalaRepository;
 import br.com.gutemberg.meuprojeto.repository.EventoRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -171,6 +173,9 @@ public class EscalaService {
                     }
                     Set<Long> eventosIndisponiveis = mapIndisponiveis.get(c.getId());
                     if (eventosIndisponiveis != null && eventosIndisponiveis.contains(evento.getId())) {
+                        continue;
+                    }
+                    if (!isDisponivelPorPerfil(c, evento)) {
                         continue;
                     }
                     if (temConflitoDeHorario(c, evento, alocacoesGeradas)) {
@@ -409,5 +414,117 @@ public class EscalaService {
             }
         }
         return false;
+    }
+
+    private static final ObjectMapper objectMapper = new ObjectMapper();
+
+    public boolean isDisponivelPorPerfil(Colaborador c, Evento evento) {
+        if (c == null || evento == null || evento.getData() == null) {
+            return true;
+        }
+        String perfil = c.getPerfilDisponibilidade();
+        if (perfil == null || perfil.isBlank()) {
+            return true;
+        }
+        String p = normalizarPerfil(perfil);
+        if ("SEM_RESTRICAO".equals(p) || "PERSONALIZADO".equals(p)) {
+            return true;
+        }
+
+        java.time.DayOfWeek day = evento.getData().getDayOfWeek();
+        java.time.LocalTime hora = evento.getHoraInicio();
+
+        switch (p) {
+            case "SOMENTE_DOMINGOS":
+                return day == java.time.DayOfWeek.SUNDAY;
+
+            case "SOMENTE_DOMINGOS_HORARIOS":
+                if (day != java.time.DayOfWeek.SUNDAY) {
+                    return false;
+                }
+                List<String> horarios = parseHorarios(c.getHorariosDomingo());
+                if (horarios.isEmpty() || hora == null) {
+                    return true;
+                }
+                String horaFormatada = String.format("%02d:%02d", hora.getHour(), hora.getMinute());
+                return horarios.stream().anyMatch(h -> normalizarHora(h).equals(horaFormatada));
+
+            case "FINS_DE_SEMANA":
+                return day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY;
+
+            case "SOMENTE_SEXTA_NOITE":
+                if (day != java.time.DayOfWeek.FRIDAY) {
+                    return false;
+                }
+                return hora != null && !hora.isBefore(java.time.LocalTime.of(18, 0));
+
+            case "SEXTA_NOITE_FINS_DE_SEMANA":
+                if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) {
+                    return true;
+                }
+                if (day == java.time.DayOfWeek.FRIDAY) {
+                    return hora != null && !hora.isBefore(java.time.LocalTime.of(18, 0));
+                }
+                return false;
+
+            default:
+                return true;
+        }
+    }
+
+    private List<String> parseHorarios(String json) {
+        if (json == null || json.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return new ArrayList<>();
+        }
+    }
+
+    private String normalizarPerfil(String perfil) {
+        if (perfil == null) return "SEM_RESTRICAO";
+        String s = perfil.trim().toUpperCase()
+                .replace("Á", "A")
+                .replace("É", "E")
+                .replace("Í", "I")
+                .replace("Ó", "O")
+                .replace("Ú", "U")
+                .replace("Ç", "C")
+                .replace("Ã", "A")
+                .replace("Õ", "O");
+
+        if (s.contains("DOMINGOS") && (s.contains("HORARIO") || s.contains("ESPECIFICO"))) {
+            return "SOMENTE_DOMINGOS_HORARIOS";
+        }
+        if (s.contains("SOMENTE DOMINGO") || s.contains("SOMENTE_DOMINGO")) {
+            return "SOMENTE_DOMINGOS";
+        }
+        if (s.contains("SEXTA") && (s.contains("FIM") || s.contains("FINS") || s.contains("SABADO"))) {
+            return "SEXTA_NOITE_FINS_DE_SEMANA";
+        }
+        if (s.contains("SEXTA")) {
+            return "SOMENTE_SEXTA_NOITE";
+        }
+        if (s.contains("FIM") || s.contains("FINS") || (s.contains("SABADO") && s.contains("DOMINGO"))) {
+            return "FINS_DE_SEMANA";
+        }
+        if (s.contains("PERSONALIZADO")) {
+            return "PERSONALIZADO";
+        }
+        return "SEM_RESTRICAO";
+    }
+
+    private String normalizarHora(String h) {
+        if (h == null) return "";
+        String clean = h.trim();
+        if (clean.length() == 4 && clean.charAt(1) == ':') {
+            clean = "0" + clean;
+        }
+        if (clean.length() >= 5) {
+            return clean.substring(0, 5);
+        }
+        return clean;
     }
 }

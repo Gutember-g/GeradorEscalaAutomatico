@@ -227,9 +227,19 @@ const DisponibilidadeColaborador: React.FC<DisponibilidadeColaboradorProps> = ({
             <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
               Agenda & Preferências
             </h1>
-            <p className="text-slate-500 text-sm mt-0.5">
-              Colaborador: <strong className="text-indigo-600 font-semibold">{colaborador.nome}</strong> 
-              {colaborador.telefone && ` | Telefone: ${colaborador.telefone}`}
+            <p className="text-slate-500 text-sm mt-0.5 flex flex-wrap items-center gap-2">
+              <span>Colaborador: <strong className="text-indigo-600 font-semibold">{colaborador.nome}</strong>{colaborador.telefone && ` | Telefone: ${colaborador.telefone}`}</span>
+              {colaboradorInfo.perfilDisponibilidade && (
+                <span className="text-[10px] bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded-full border border-indigo-200">
+                  Perfil: {colaboradorInfo.perfilDisponibilidade === 'SEM_RESTRICAO' ? 'Sem restrição' :
+                           colaboradorInfo.perfilDisponibilidade === 'SOMENTE_DOMINGOS' ? 'Somente domingos' :
+                           colaboradorInfo.perfilDisponibilidade === 'SOMENTE_DOMINGOS_HORARIOS' ? 'Somente domingos (horários específicos)' :
+                           colaboradorInfo.perfilDisponibilidade === 'FINS_DE_SEMANA' ? 'Fins de semana' :
+                           colaboradorInfo.perfilDisponibilidade === 'SOMENTE_SEXTA_NOITE' ? 'Somente sexta à noite' :
+                           colaboradorInfo.perfilDisponibilidade === 'SEXTA_NOITE_FINS_DE_SEMANA' ? 'Sexta à noite + fins de semana' :
+                           'Personalizado'}
+                </span>
+              )}
             </p>
           </div>
         </div>

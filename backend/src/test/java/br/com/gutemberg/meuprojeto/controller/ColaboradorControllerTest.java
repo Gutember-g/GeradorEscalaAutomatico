@@ -187,4 +187,38 @@ public class ColaboradorControllerTest {
         assertEquals(HttpStatus.OK, respRem.getStatusCode());
         assertEquals(0, maria.getPreferenciaTrabalharCom().size());
     }
+
+    @Test
+    public void testAtualizarPerfilIndividual() {
+        Colaborador joao = Colaborador.builder().id(1L).nome("João").build();
+        when(colaboradorRepository.findByIdAndOrganizacaoId(1L, 1L)).thenReturn(Optional.of(joao));
+        when(colaboradorRepository.save(any(Colaborador.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ResponseEntity<?> response = controller.atualizarPerfil(1L, Map.of(
+                "perfilDisponibilidade", "SOMENTE_DOMINGOS_HORARIOS",
+                "horariosDomingo", List.of("07:00", "09:00")
+        ));
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        ColaboradorDTO dto = (ColaboradorDTO) response.getBody();
+        assertEquals("SOMENTE_DOMINGOS_HORARIOS", dto.getPerfilDisponibilidade());
+        assertEquals(List.of("07:00", "09:00"), dto.getHorariosDomingo());
+    }
+
+    @Test
+    public void testAtualizarPerfilEmLote() {
+        Colaborador joao = Colaborador.builder().id(1L).nome("João").build();
+        Colaborador maria = Colaborador.builder().id(2L).nome("Maria").build();
+        when(colaboradorRepository.findByOrganizacaoId(1L)).thenReturn(List.of(joao, maria));
+
+        ColaboradorController.PerfilLoteDTO lote = new ColaboradorController.PerfilLoteDTO();
+        lote.setIds(List.of(1L, 2L));
+        lote.setPerfilDisponibilidade("SOMENTE_DOMINGOS");
+
+        ResponseEntity<?> response = controller.atualizarPerfilEmLote(lote);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("SOMENTE_DOMINGOS", joao.getPerfilDisponibilidade());
+        assertEquals("SOMENTE_DOMINGOS", maria.getPerfilDisponibilidade());
+    }
 }

@@ -3,12 +3,83 @@ export interface Intervalo {
   dataFim: string;
 }
 
+export type PerfilDisponibilidade =
+  | 'SEM_RESTRICAO'
+  | 'SOMENTE_DOMINGOS'
+  | 'SOMENTE_DOMINGOS_HORARIOS'
+  | 'FINS_DE_SEMANA'
+  | 'SOMENTE_SEXTA_NOITE'
+  | 'SEXTA_NOITE_FINS_DE_SEMANA'
+  | 'PERSONALIZADO';
+
+export interface PerfilConfig {
+  id: PerfilDisponibilidade;
+  label: string;
+  badgeBg: string;
+  badgeText: string;
+  badgeBorder: string;
+}
+
+export const PERFIS_DISPONIBILIDADE: PerfilConfig[] = [
+  {
+    id: 'SEM_RESTRICAO',
+    label: 'Sem restrição',
+    badgeBg: 'bg-emerald-50',
+    badgeText: 'text-emerald-700',
+    badgeBorder: 'border-emerald-200'
+  },
+  {
+    id: 'SOMENTE_DOMINGOS',
+    label: 'Somente domingos',
+    badgeBg: 'bg-indigo-50',
+    badgeText: 'text-indigo-700',
+    badgeBorder: 'border-indigo-200'
+  },
+  {
+    id: 'SOMENTE_DOMINGOS_HORARIOS',
+    label: 'Somente domingos em horários específicos',
+    badgeBg: 'bg-purple-50',
+    badgeText: 'text-purple-700',
+    badgeBorder: 'border-purple-200'
+  },
+  {
+    id: 'FINS_DE_SEMANA',
+    label: 'Fins de semana',
+    badgeBg: 'bg-amber-50',
+    badgeText: 'text-amber-700',
+    badgeBorder: 'border-amber-200'
+  },
+  {
+    id: 'SOMENTE_SEXTA_NOITE',
+    label: 'Somente sexta à noite',
+    badgeBg: 'bg-blue-50',
+    badgeText: 'text-blue-700',
+    badgeBorder: 'border-blue-200'
+  },
+  {
+    id: 'SEXTA_NOITE_FINS_DE_SEMANA',
+    label: 'Sexta à noite + fins de semana',
+    badgeBg: 'bg-cyan-50',
+    badgeText: 'text-cyan-700',
+    badgeBorder: 'border-cyan-200'
+  },
+  {
+    id: 'PERSONALIZADO',
+    label: 'Personalizado',
+    badgeBg: 'bg-slate-100',
+    badgeText: 'text-slate-700',
+    badgeBorder: 'border-slate-300'
+  }
+];
+
 export interface Colaborador {
   id?: number;
   nome: string;
   telefone?: string;
   naoTrabalharCom?: number[];
   preferenciaTrabalharCom?: number[];
+  perfilDisponibilidade?: PerfilDisponibilidade;
+  horariosDomingo?: string[];
 }
 
 export interface Evento {

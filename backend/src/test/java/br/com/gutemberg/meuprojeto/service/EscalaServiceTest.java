@@ -523,4 +523,134 @@ public class EscalaServiceTest {
         assertEquals(1, alocadosE2.size());
         assertEquals(daniel, alocadosE2.get(0), "Daniel com 0 escalas deve ter prioridade sobre os parceiros que já possuem 1 escala cada");
     }
+
+    @Test
+    public void testPerfilSomenteDomingosNaoDeveSerEscaladoEmDiasDeSemana() {
+        // Colaborador com perfil SOMENTE_DOMINGOS
+        Colaborador cDomingo = Colaborador.builder()
+                .id(1L)
+                .nome("Domingueiro")
+                .perfilDisponibilidade("SOMENTE_DOMINGOS")
+                .build();
+
+        // Sexta-feira: 2026-07-10
+        Evento eSexta = Evento.builder()
+                .id(1L)
+                .nome("Sexta")
+                .data(LocalDate.of(2026, 7, 10))
+                .horaInicio(LocalTime.of(19, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        // Domingo: 2026-07-12
+        Evento eDomingo = Evento.builder()
+                .id(2L)
+                .nome("Domingo")
+                .data(LocalDate.of(2026, 7, 12))
+                .horaInicio(LocalTime.of(9, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Escala escala = Escala.builder()
+                .id(1L)
+                .nome("Escala Julho")
+                .dataInicio(LocalDate.of(2026, 7, 1))
+                .dataFim(LocalDate.of(2026, 7, 31))
+                .eventos(List.of(eSexta, eDomingo))
+                .build();
+
+        when(disponibilidadeRepository.findByEventoIn(anyCollection())).thenReturn(new ArrayList<>());
+
+        RelatorioGeracao relatorio = escalaService.gerarEscalaEmMemoria(escala, List.of(cDomingo));
+
+        // Deve preencher apenas 1 vaga (o domingo), e sexta deve ficar sem candidatos
+        assertEquals(1, relatorio.getVagasPreenchidas());
+        assertEquals(1, relatorio.getVagasRestantes());
+        assertEquals(1, escala.getAlocacoes().size());
+        assertEquals(eDomingo, escala.getAlocacoes().get(0).getEvento());
+        assertEquals(cDomingo, escala.getAlocacoes().get(0).getColaborador());
+    }
+
+    @Test
+    public void testPerfilSomenteDomingosHorariosEspecificos() {
+        // Colaborador disponível somente aos domingos às 09:00
+        Colaborador cHorario = Colaborador.builder()
+                .id(1L)
+                .nome("Domingo 9h")
+                .perfilDisponibilidade("SOMENTE_DOMINGOS_HORARIOS")
+                .horariosDomingo("[\"09:00\"]")
+                .build();
+
+        Evento eDomingo7h = Evento.builder()
+                .id(1L)
+                .nome("Missa 7h")
+                .data(LocalDate.of(2026, 7, 12)) // Domingo
+                .horaInicio(LocalTime.of(7, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Evento eDomingo9h = Evento.builder()
+                .id(2L)
+                .nome("Missa 9h")
+                .data(LocalDate.of(2026, 7, 12)) // Domingo
+                .horaInicio(LocalTime.of(9, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Escala escala = Escala.builder()
+                .id(1L)
+                .nome("Escala Julho")
+                .dataInicio(LocalDate.of(2026, 7, 1))
+                .dataFim(LocalDate.of(2026, 7, 31))
+                .eventos(List.of(eDomingo7h, eDomingo9h))
+                .build();
+
+        when(disponibilidadeRepository.findByEventoIn(anyCollection())).thenReturn(new ArrayList<>());
+
+        RelatorioGeracao relatorio = escalaService.gerarEscalaEmMemoria(escala, List.of(cHorario));
+
+        assertEquals(1, relatorio.getVagasPreenchidas());
+        assertEquals(eDomingo9h, escala.getAlocacoes().get(0).getEvento());
+        assertEquals(cHorario, escala.getAlocacoes().get(0).getColaborador());
+    }
+
+    @Test
+    public void testIndisponibilidadePontualTemPrevalenciaSobrePerfil() {
+        // Colaborador é SOMENTE_DOMINGOS, mas está indisponível pontualmente no domingo 12/07
+        Colaborador cDomingo = Colaborador.builder()
+                .id(1L)
+                .nome("Domingueiro")
+                .perfilDisponibilidade("SOMENTE_DOMINGOS")
+                .build();
+
+        Evento eDomingo = Evento.builder()
+                .id(1L)
+                .nome("Domingo 12")
+                .data(LocalDate.of(2026, 7, 12))
+                .horaInicio(LocalTime.of(9, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Escala escala = Escala.builder()
+                .id(1L)
+                .nome("Escala Julho")
+                .dataInicio(LocalDate.of(2026, 7, 1))
+                .dataFim(LocalDate.of(2026, 7, 31))
+                .eventos(List.of(eDomingo))
+                .build();
+
+        // Indisponibilidade cadastrada (ex.: férias)
+        when(disponibilidadeRepository.findByEventoIn(anyCollection())).thenReturn(List.of(
+                Disponibilidade.builder()
+                        .colaborador(cDomingo)
+                        .evento(eDomingo)
+                        .indisponivel(true)
+                        .build()
+        ));
+
+        RelatorioGeracao relatorio = escalaService.gerarEscalaEmMemoria(escala, List.of(cDomingo));
+
+        assertEquals(0, relatorio.getVagasPreenchidas());
+        assertEquals(1, relatorio.getVagasRestantes());
+    }
 }

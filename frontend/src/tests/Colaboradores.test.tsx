@@ -149,4 +149,44 @@ describe('Colaboradores Component', () => {
     expect(eventosRend[1].textContent).toBe('Missa do Meio-dia');
     expect(eventosRend[2].textContent).toBe('Culto da Noite');
   });
+
+  it('deve alterar o perfil de disponibilidade via dropdown na linha e chamar api', async () => {
+    (colaboradorService.listar as any).mockResolvedValue([
+      { id: 1, nome: 'Alberto', perfilDisponibilidade: 'SEM_RESTRICAO' }
+    ]);
+    (colaboradorService.atualizarPerfil as any) = vi.fn().mockResolvedValue({
+      id: 1,
+      nome: 'Alberto',
+      perfilDisponibilidade: 'SOMENTE_DOMINGOS'
+    });
+
+    render(<Colaboradores onSelectColaboradorForDisponibilidade={vi.fn()} />);
+
+    await screen.findByText('Alberto');
+
+    // Localizar seletor de perfil na linha
+    const select = screen.getByDisplayValue('Sem restrição');
+    fireEvent.change(select, { target: { value: 'SOMENTE_DOMINGOS' } });
+
+    expect(colaboradorService.atualizarPerfil).toHaveBeenCalledWith(1, 'SOMENTE_DOMINGOS');
+  });
+
+  it('deve filtrar colaboradores pelo seletor de perfil', async () => {
+    (colaboradorService.listar as any).mockResolvedValue([
+      { id: 1, nome: 'Alberto Domingo', perfilDisponibilidade: 'SOMENTE_DOMINGOS' },
+      { id: 2, nome: 'Bernardo Livre', perfilDisponibilidade: 'SEM_RESTRICAO' }
+    ]);
+
+    render(<Colaboradores onSelectColaboradorForDisponibilidade={vi.fn()} />);
+
+    await screen.findByText('Alberto Domingo');
+    expect(screen.getByText('Bernardo Livre')).toBeInTheDocument();
+
+    // Mudar filtro de perfil para "Somente domingos"
+    const filtroSelect = screen.getByDisplayValue('Todos os perfis');
+    fireEvent.change(filtroSelect, { target: { value: 'SOMENTE_DOMINGOS' } });
+
+    expect(screen.getByText('Alberto Domingo')).toBeInTheDocument();
+    expect(screen.queryByText('Bernardo Livre')).not.toBeInTheDocument();
+  });
 });

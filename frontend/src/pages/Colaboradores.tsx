@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { colaboradorService, eventoService } from '../services/api';
-import type { Colaborador, Evento } from '../types';
+import type { Colaborador, Evento, PerfilDisponibilidade } from '../types';
+import { PERFIS_DISPONIBILIDADE } from '../types';
 import { 
   Trash2, 
   UserPlus, 
@@ -17,7 +18,9 @@ import {
   Heart,
   Edit2,
   Check,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ChevronDown,
+  Clock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { obterMesReferenciaPadrao } from '../utils/dateUtils';
@@ -42,8 +45,18 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
 
   // Search & view states
   const [buscaNome, setBuscaNome] = useState('');
+  const [filtroPerfil, setFiltroPerfil] = useState<string>('TODOS');
   const [layoutMode, setLayoutMode] = useState<'grid' | 'lista'>('lista');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+
+  // Perfil rápido e modal de horários
+  const [modalHorariosAberto, setModalHorariosAberto] = useState(false);
+  const [colaboradorHorariosAlvo, setColaboradorHorariosAlvo] = useState<Colaborador | null>(null);
+  const [isBulkHorarios, setIsBulkHorarios] = useState(false);
+  const [horariosSelecionados, setHorariosSelecionados] = useState<string[]>([]);
+  const [horariosDisponiveis, setHorariosDisponiveis] = useState<string[]>(['07:00', '09:00', '11:00', '19:00']);
+  const [showBulkPerfilMenu, setShowBulkPerfilMenu] = useState(false);
+  const bulkDropdownRef = useRef<HTMLDivElement>(null);
 
   // Bulk Edit Modal states
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
@@ -93,6 +106,34 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
 
   useEffect(() => {
     carregarColaboradores();
+
+    // Carregar horários dos eventos cadastrados para o popover de horários de domingo
+    eventoService.listar().then(evts => {
+      if (evts && evts.length > 0) {
+        const timesSet = new Set<string>();
+        evts.forEach(e => {
+          if (e.horaInicio) {
+            const parts = e.horaInicio.split(':');
+            if (parts.length >= 2) {
+              timesSet.add(`${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`);
+            }
+          }
+        });
+        ['07:00', '09:00', '11:00', '19:00'].forEach(h => timesSet.add(h));
+        setHorariosDisponiveis(Array.from(timesSet).sort());
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Fechar menu de lote ao clicar fora
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (bulkDropdownRef.current && !bulkDropdownRef.current.contains(e.target as Node)) {
+        setShowBulkPerfilMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   useEffect(() => {
@@ -289,6 +330,188 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
   };
 
 
+  const normalizarPerfilImportado = (perfilRaw?: string): PerfilDisponibilidade => {
+    if (!perfilRaw) return 'SEM_RESTRICAO';
+    const s = perfilRaw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+    if (s.includes('domingo') && (s.includes('horario') || s.includes('especifico'))) {
+      return 'SOMENTE_DOMINGOS_HORARIOS';
+    }
+    if (s.includes('somente domingo') || s.includes('so domingo')) {
+      return 'SOMENTE_DOMINGOS';
+    }
+    if (s.includes('sexta') && (s.includes('fim') || s.includes('fins') || s.includes('sabado') || s.includes('domingo'))) {
+      return 'SEXTA_NOITE_FINS_DE_SEMANA';
+    }
+    if (s.includes('sexta')) {
+      return 'SOMENTE_SEXTA_NOITE';
+    }
+    if (s.includes('fim') || s.includes('fins') || (s.includes('sabado') && s.includes('domingo'))) {
+      return 'FINS_DE_SEMANA';
+    }
+    if (s.includes('personalizado')) {
+      return 'PERSONALIZADO';
+    }
+    return 'SEM_RESTRICAO';
+  };
+
+  // Abrir modal de horários para domingos específicos
+  const abrirModalHorarios = (colab: Colaborador) => {
+    setColaboradorHorariosAlvo(colab);
+    setIsBulkHorarios(false);
+    setHorariosSelecionados(
+      colab.horariosDomingo && colab.horariosDomingo.length > 0
+        ? [...colab.horariosDomingo]
+        : ['07:00', '09:00', '11:00', '19:00']
+    );
+    setModalHorariosAberto(true);
+  };
+
+  // Confirmar e salvar horários de domingos específicos
+  const handleConfirmarHorariosDomingo = async () => {
+    const loadingToast = toast.loading('Salvando horários...');
+    try {
+      if (isBulkHorarios) {
+        await colaboradorService.atualizarPerfilEmLote(
+          selectedIds,
+          'SOMENTE_DOMINGOS_HORARIOS',
+          horariosSelecionados
+        );
+        setColaboradores(prev =>
+          prev.map(c =>
+            selectedIds.includes(c.id!)
+              ? { ...c, perfilDisponibilidade: 'SOMENTE_DOMINGOS_HORARIOS', horariosDomingo: horariosSelecionados }
+              : c
+          )
+        );
+        toast.success(`Perfil aplicado a ${selectedIds.length} colaboradores! ✅`, { id: loadingToast });
+        setSelectedIds([]);
+      } else if (colaboradorHorariosAlvo?.id) {
+        await colaboradorService.atualizarPerfil(
+          colaboradorHorariosAlvo.id,
+          'SOMENTE_DOMINGOS_HORARIOS',
+          horariosSelecionados
+        );
+        setColaboradores(prev =>
+          prev.map(c =>
+            c.id === colaboradorHorariosAlvo.id
+              ? { ...c, perfilDisponibilidade: 'SOMENTE_DOMINGOS_HORARIOS', horariosDomingo: horariosSelecionados }
+              : c
+          )
+        );
+        toast.success('Horários atualizados com sucesso! ✅', { id: loadingToast });
+      }
+      setModalHorariosAberto(false);
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao salvar horários de domingo. ❌', { id: loadingToast });
+    }
+  };
+
+  // Alteração rápida de perfil em linha/card
+  const handleMudarPerfil = async (c: Colaborador, novoPerfil: PerfilDisponibilidade) => {
+    if (!c.id) return;
+
+    if (novoPerfil === 'PERSONALIZADO') {
+      onSelectColaboradorForDisponibilidade(c);
+      return;
+    }
+
+    if (novoPerfil === 'SOMENTE_DOMINGOS_HORARIOS') {
+      abrirModalHorarios(c);
+      return;
+    }
+
+    const loadingToast = toast.loading('Atualizando perfil...');
+    try {
+      await colaboradorService.atualizarPerfil(c.id, novoPerfil);
+      setColaboradores(prev =>
+        prev.map(item =>
+          item.id === c.id ? { ...item, perfilDisponibilidade: novoPerfil } : item
+        )
+      );
+      const label = PERFIS_DISPONIBILIDADE.find(p => p.id === novoPerfil)?.label || novoPerfil;
+      toast.success(`Perfil atualizado para "${label}"! ✅`, { id: loadingToast });
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao atualizar perfil. ❌', { id: loadingToast });
+    }
+  };
+
+  // Aplicação de perfil em massa
+  const handleAplicarPerfilEmMassa = async (perfilId: PerfilDisponibilidade) => {
+    setShowBulkPerfilMenu(false);
+    if (selectedIds.length === 0) return;
+
+    if (perfilId === 'SOMENTE_DOMINGOS_HORARIOS') {
+      setIsBulkHorarios(true);
+      setColaboradorHorariosAlvo(null);
+      setHorariosSelecionados(['07:00', '09:00', '11:00', '19:00']);
+      setModalHorariosAberto(true);
+      return;
+    }
+
+    const cfg = PERFIS_DISPONIBILIDADE.find(p => p.id === perfilId);
+    const label = cfg ? cfg.label : perfilId;
+
+    if (!window.confirm(`Deseja aplicar o perfil "${label}" para os ${selectedIds.length} colaboradores selecionados?`)) {
+      return;
+    }
+
+    const loadingToast = toast.loading('Aplicando perfil em massa...');
+    try {
+      await colaboradorService.atualizarPerfilEmLote(selectedIds, perfilId);
+      setColaboradores(prev =>
+        prev.map(c =>
+          selectedIds.includes(c.id!) ? { ...c, perfilDisponibilidade: perfilId } : c
+        )
+      );
+      toast.success(`Perfil "${label}" aplicado a ${selectedIds.length} colaboradores! 🎉✅`, { id: loadingToast });
+      setSelectedIds([]);
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao aplicar perfil em lote. ❌', { id: loadingToast });
+    }
+  };
+
+  const renderBadgePerfil = (c: Colaborador) => {
+    const perfilKey = c.perfilDisponibilidade || 'SEM_RESTRICAO';
+    const cfg = PERFIS_DISPONIBILIDADE.find(p => p.id === perfilKey) || PERFIS_DISPONIBILIDADE[0];
+    const isHorarios = perfilKey === 'SOMENTE_DOMINGOS_HORARIOS';
+    const horariosTexto = isHorarios && c.horariosDomingo && c.horariosDomingo.length > 0
+      ? ` (${c.horariosDomingo.map(h => h.replace(/^0/, '').replace(':00', 'h')).join(', ')})`
+      : '';
+
+    return (
+      <span
+        onClick={() => {
+          if (isHorarios) {
+            abrirModalHorarios(c);
+          } else if (perfilKey === 'PERSONALIZADO') {
+            onSelectColaboradorForDisponibilidade(c);
+          }
+        }}
+        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border ${cfg.badgeBg} ${cfg.badgeText} ${cfg.badgeBorder} ${
+          isHorarios || perfilKey === 'PERSONALIZADO' ? 'cursor-pointer hover:opacity-85 transition' : ''
+        }`}
+        title={
+          isHorarios
+            ? 'Clique para editar os horários de domingo'
+            : perfilKey === 'PERSONALIZADO'
+            ? 'Clique para abrir a tela de disponibilidade detalhada'
+            : cfg.label
+        }
+      >
+        {isHorarios && <Clock size={12} className="text-purple-600" />}
+        {cfg.label}{horariosTexto}
+      </span>
+    );
+  };
+
   // Baixar modelo de planilha
   const handleBaixarModelo = async () => {
     const loadingToast = toast.loading('Gerando modelo de planilha...');
@@ -297,12 +520,13 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
       const workbook = new ExcelJS.default.Workbook();
       const worksheet = workbook.addWorksheet('Modelo Importacao');
 
-      worksheet.getRow(1).values = ['Nome', 'Telefone'];
+      worksheet.getRow(1).values = ['Nome', 'Telefone', 'Perfil'];
       worksheet.getRow(1).font = { bold: true };
-      worksheet.getRow(2).values = ['José da Silva', '(11) 99999-9999'];
+      worksheet.getRow(2).values = ['José da Silva', '(11) 99999-9999', 'Sem restrição'];
 
       worksheet.getColumn(1).width = 25;
       worksheet.getColumn(2).width = 20;
+      worksheet.getColumn(3).width = 25;
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -342,9 +566,12 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
         for (const row of json) {
           const nameKey = Object.keys(row).find(k => k.toLowerCase().trim() === 'nome');
           const phoneKey = Object.keys(row).find(k => k.toLowerCase().trim() === 'telefone');
+          const perfilKey = Object.keys(row).find(k => k.toLowerCase().trim() === 'perfil');
 
           const nomeRaw = nameKey ? String(row[nameKey]).trim() : '';
           const phoneRaw = phoneKey ? String(row[phoneKey]).trim() : '';
+          const perfilRaw = perfilKey ? String(row[perfilKey]).trim() : '';
+          const perfilNormalizado = normalizarPerfilImportado(perfilRaw);
 
           if (!nomeRaw) {
             if (Object.keys(row).length > 0) {
@@ -366,7 +593,8 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
           try {
             await colaboradorService.criar({
               nome: nomeRaw,
-              telefone: phoneRaw || undefined
+              telefone: phoneRaw || undefined,
+              perfilDisponibilidade: perfilNormalizado,
             });
             importados++;
           } catch (err) {
@@ -396,9 +624,14 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
   const colaboradoresOrdenados = useMemo(() => {
     const termo = buscaNome.toLowerCase();
     return colaboradores
-      .filter(c => c.nome.toLowerCase().includes(termo))
+      .filter(c => {
+        const matchesNome = c.nome.toLowerCase().includes(termo);
+        const perfil = c.perfilDisponibilidade || 'SEM_RESTRICAO';
+        const matchesPerfil = filtroPerfil === 'TODOS' || perfil === filtroPerfil;
+        return matchesNome && matchesPerfil;
+      })
       .sort((a, b) => a.nome.localeCompare(b.nome));
-  }, [colaboradores, buscaNome]);
+  }, [colaboradores, buscaNome, filtroPerfil]);
 
   const toggleSelectColaborador = (id: number) => {
     setSelectedIds(prev =>
@@ -471,20 +704,37 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
 
       {/* Barra de Filtros e Busca */}
       <div className="flex flex-col sm:flex-row justify-between items-center bg-white p-4 rounded-2xl border border-slate-100 shadow-xs gap-3">
-        <div className="relative w-full sm:max-w-md">
-          <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-450">
-            <Search size={16} />
-          </span>
-          <input
-            type="text"
-            placeholder="Buscar colaborador pelo nome..."
-            value={buscaNome}
-            onChange={e => setBuscaNome(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
-          />
+        <div className="flex flex-col sm:flex-row gap-3 w-full sm:max-w-2xl">
+          <div className="relative w-full sm:flex-1">
+            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-450">
+              <Search size={16} />
+            </span>
+            <input
+              type="text"
+              placeholder="Buscar colaborador pelo nome..."
+              value={buscaNome}
+              onChange={e => setBuscaNome(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+            />
+          </div>
+
+          <div className="w-full sm:w-64">
+            <select
+              value={filtroPerfil}
+              onChange={e => setFiltroPerfil(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer"
+            >
+              <option value="TODOS">Todos os perfis</option>
+              {PERFIS_DISPONIBILIDADE.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex gap-2 select-none">
+        <div className="flex gap-2 select-none self-end sm:self-auto">
           {/* Alternador de Layout */}
           <div className="bg-slate-100 p-1 rounded-xl flex border border-slate-200">
             <button
@@ -613,6 +863,71 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
         </div>
       )}
 
+      {/* Floating Action Bar no topo da lista (Edição em Massa de Perfil) */}
+      {selectedIds.length >= 1 && (
+        <div className="sticky top-4 z-30 bg-slate-900 border border-slate-800 text-white py-3 px-5 rounded-2xl shadow-xl flex flex-wrap items-center justify-between gap-4 animate-slideDown select-none">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              <strong className="text-white text-sm font-extrabold">{selectedIds.length}</strong> {selectedIds.length === 1 ? 'selecionado' : 'selecionados'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="relative" ref={bulkDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setShowBulkPerfilMenu(!showBulkPerfilMenu)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 px-3.5 rounded-xl transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-sm"
+              >
+                Aplicar perfil <ChevronDown size={14} />
+              </button>
+              {showBulkPerfilMenu && (
+                <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-slate-100 py-1.5 z-50 text-slate-700 text-xs font-medium animate-fadeIn">
+                  <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase text-slate-400 border-b border-slate-100">
+                    Selecione o perfil para os {selectedIds.length} selecionados
+                  </div>
+                  {PERFIS_DISPONIBILIDADE.filter(p => p.id !== 'PERSONALIZADO').map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleAplicarPerfilEmMassa(p.id)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50 hover:text-indigo-700 transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="font-semibold">{p.label}</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] border ${p.badgeBg} ${p.badgeText} ${p.badgeBorder}`}>
+                        Preset
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBulkNaoTrabalharCom([]);
+                setBulkPreferenciaTrabalharCom([]);
+                setBulkIndisponibilidades({});
+                setBulkTab('relacionamentos');
+                setIsBulkEditOpen(true);
+              }}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold py-2 px-3.5 rounded-xl transition cursor-pointer active:scale-95 border border-slate-700"
+            >
+              Editar em Lote
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold py-2 px-3.5 rounded-xl transition cursor-pointer active:scale-95"
+            >
+              Limpar seleção
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Lista de Colaboradores */}
       {loading ? (
         <div className="flex justify-center items-center py-12">
@@ -691,6 +1006,24 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
                       <p className="text-slate-400 italic">Sem telefone cadastrado</p>
                     )}
                   </div>
+
+                  {/* Perfil no Card */}
+                  <div className="pt-2 pl-7 flex flex-wrap items-center justify-between gap-2 border-t border-slate-50">
+                    <span className="text-[11px] font-semibold text-slate-400">Perfil:</span>
+                    <div className="flex items-center gap-1.5">
+                      {renderBadgePerfil(c)}
+                      <select
+                        value={c.perfilDisponibilidade || 'SEM_RESTRICAO'}
+                        onChange={e => handleMudarPerfil(c, e.target.value as PerfilDisponibilidade)}
+                        className="text-[11px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-2 py-0.5 text-slate-700 cursor-pointer focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
+                        title="Alterar perfil de disponibilidade"
+                      >
+                        {PERFIS_DISPONIBILIDADE.map(p => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex justify-between items-center pt-4 border-t border-slate-50 pl-7">
@@ -735,6 +1068,7 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
                 </th>
                 <th className="px-6 py-4">Nome do Colaborador</th>
                 <th className="px-6 py-4">Telefone</th>
+                <th className="px-6 py-4">Perfil de Disponibilidade</th>
                 <th className="px-6 py-4 text-right">Ações</th>
               </tr>
             </thead>
@@ -761,6 +1095,21 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
                     </td>
                     <td className="px-6 py-3.5 text-slate-500">
                       {c.telefone || <span className="text-slate-400 italic">Nenhum</span>}
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {renderBadgePerfil(c)}
+                        <select
+                          value={c.perfilDisponibilidade || 'SEM_RESTRICAO'}
+                          onChange={e => handleMudarPerfil(c, e.target.value as PerfilDisponibilidade)}
+                          className="text-xs bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition font-medium"
+                          title="Alterar perfil de disponibilidade"
+                        >
+                          {PERFIS_DISPONIBILIDADE.map(p => (
+                            <option key={p.id} value={p.id}>{p.label}</option>
+                          ))}
+                        </select>
+                      </div>
                     </td>
                     <td className="px-6 py-3.5 text-right">
                       <div className="flex justify-end gap-2">
@@ -789,35 +1138,6 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
               })}
             </tbody>
           </table>
-        </div>
-      )}
-
-      {/* Floating Bottom Bar para ações em lote */}
-      {selectedIds.length > 1 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 border border-slate-800 text-white py-3 px-6 rounded-2xl shadow-2xl flex items-center gap-6 z-40 animate-slideUp select-none">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            <strong className="text-white text-sm font-extrabold">{selectedIds.length}</strong> selecionados
-          </span>
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setBulkNaoTrabalharCom([]);
-                setBulkPreferenciaTrabalharCom([]);
-                setBulkIndisponibilidades({});
-                setBulkTab('relacionamentos');
-                setIsBulkEditOpen(true);
-              }}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold uppercase py-2 px-4 rounded-xl transition cursor-pointer active:scale-95"
-            >
-              Editar em Lote
-            </button>
-            <button
-              onClick={() => setSelectedIds([])}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase py-2 px-4 rounded-xl transition cursor-pointer active:scale-95"
-            >
-              Desmarcar
-            </button>
-          </div>
         </div>
       )}
 
@@ -1060,6 +1380,103 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
           // Recarregar se necessário
         }}
       />
+
+      {/* Modal de Horários de Domingo */}
+      {modalHorariosAberto && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 animate-fadeIn p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden space-y-5 p-6 animate-scaleUp">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                  <Clock size={18} className="text-purple-600" />
+                  {isBulkHorarios
+                    ? `Horários de Domingo (${selectedIds.length} selecionados)`
+                    : `Horários de Domingo: ${colaboradorHorariosAlvo?.nome}`}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Marque quais horários nos domingos o colaborador pode ser escalado.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalHorariosAberto(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-50 transition"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex justify-between items-center text-xs text-slate-500 pb-1">
+                <span className="font-semibold uppercase tracking-wider text-[10px]">Horários cadastrados</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHorariosSelecionados([...horariosDisponiveis])}
+                    className="text-indigo-600 hover:underline font-semibold cursor-pointer"
+                  >
+                    Marcar todos
+                  </button>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={() => setHorariosSelecionados([])}
+                    className="text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Desmarcar todos
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 max-h-56 overflow-y-auto p-1">
+                {horariosDisponiveis.map(hora => {
+                  const isChecked = horariosSelecionados.includes(hora);
+                  const horaFormatada = hora.replace(/^0/, '').replace(':00', 'h');
+                  return (
+                    <label
+                      key={hora}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer transition text-xs font-semibold ${
+                        isChecked
+                          ? 'border-purple-300 bg-purple-50 text-purple-900 shadow-2xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-650 hover:bg-white'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => {
+                          setHorariosSelecionados(prev =>
+                            prev.includes(hora) ? prev.filter(h => h !== hora) : [...prev, hora]
+                          );
+                        }}
+                        className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 h-4 w-4"
+                      />
+                      <span>{hora} ({horaFormatada})</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setModalHorariosAberto(false)}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmarHorariosDomingo}
+                className="bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2 px-5 rounded-xl text-xs transition cursor-pointer shadow-sm active:scale-95 flex items-center gap-1.5"
+              >
+                <Check size={14} /> Salvar Horários
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

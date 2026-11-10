@@ -14,6 +14,8 @@ public class ColaboradorDTO {
 
     private List<Long> naoTrabalharCom = new ArrayList<>();
     private List<Long> preferenciaTrabalharCom = new ArrayList<>();
+    private String perfilDisponibilidade = "SEM_RESTRICAO";
+    private List<String> horariosDomingo = new ArrayList<>();
 
     public ColaboradorDTO() {
     }
@@ -72,6 +74,22 @@ public class ColaboradorDTO {
         this.preferenciaTrabalharCom = preferenciaTrabalharCom != null ? preferenciaTrabalharCom : new ArrayList<>();
     }
 
+    public String getPerfilDisponibilidade() {
+        return perfilDisponibilidade != null ? perfilDisponibilidade : "SEM_RESTRICAO";
+    }
+
+    public void setPerfilDisponibilidade(String perfilDisponibilidade) {
+        this.perfilDisponibilidade = perfilDisponibilidade != null ? perfilDisponibilidade : "SEM_RESTRICAO";
+    }
+
+    public List<String> getHorariosDomingo() {
+        return horariosDomingo != null ? horariosDomingo : new ArrayList<>();
+    }
+
+    public void setHorariosDomingo(List<String> horariosDomingo) {
+        this.horariosDomingo = horariosDomingo != null ? horariosDomingo : new ArrayList<>();
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -82,6 +100,8 @@ public class ColaboradorDTO {
         private String telefone;
         private List<Long> naoTrabalharCom = new ArrayList<>();
         private List<Long> preferenciaTrabalharCom = new ArrayList<>();
+        private String perfilDisponibilidade = "SEM_RESTRICAO";
+        private List<String> horariosDomingo = new ArrayList<>();
 
         public Builder id(Long id) {
             this.id = id;
@@ -108,8 +128,21 @@ public class ColaboradorDTO {
             return this;
         }
 
+        public Builder perfilDisponibilidade(String perfilDisponibilidade) {
+            this.perfilDisponibilidade = perfilDisponibilidade;
+            return this;
+        }
+
+        public Builder horariosDomingo(List<String> horariosDomingo) {
+            this.horariosDomingo = horariosDomingo;
+            return this;
+        }
+
         public ColaboradorDTO build() {
-            return new ColaboradorDTO(id, nome, telefone, naoTrabalharCom, preferenciaTrabalharCom);
+            ColaboradorDTO dto = new ColaboradorDTO(id, nome, telefone, naoTrabalharCom, preferenciaTrabalharCom);
+            dto.setPerfilDisponibilidade(perfilDisponibilidade);
+            dto.setHorariosDomingo(horariosDomingo);
+            return dto;
         }
     }
 }
