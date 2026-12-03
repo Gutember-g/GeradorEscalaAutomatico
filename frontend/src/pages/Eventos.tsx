@@ -17,9 +17,11 @@ import {
   List, 
   Filter, 
   RotateCcw,
-  ShieldAlert
+  ShieldAlert,
+  FileSpreadsheet
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ModalImportarEventos from '../components/ModalImportarEventos';
 
 const Eventos: React.FC = () => {
   const [eventos, setEventos] = useState<Evento[]>([]);
@@ -66,6 +68,9 @@ const Eventos: React.FC = () => {
 
   // Highlight state for editing focus
   const [isEditingHighlight, setIsEditingHighlight] = useState(false);
+
+  // Import Spreadsheet Modal state
+  const [modalImportarAberto, setModalImportarAberto] = useState(false);
 
   const formRef = useRef<HTMLDivElement>(null);
   const coresLiturgicas = ['Branco', 'Vermelho', 'Verde', 'Roxo', 'Rosa', 'Dourado'];
@@ -470,7 +475,7 @@ const Eventos: React.FC = () => {
           <p className="text-slate-500 text-sm mt-1">Gerencie os horários de celebrações, missas e demandas de equipe.</p>
         </div>
         
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Alternador de visualização */}
           <div className="bg-slate-100 p-1 rounded-xl flex border border-slate-200 select-none">
             <button
@@ -490,6 +495,14 @@ const Eventos: React.FC = () => {
               <Calendar size={14} /> Calendário
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setModalImportarAberto(true)}
+            className="flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-medium py-2.5 px-4 rounded-xl transition shadow-xs cursor-pointer active:scale-95 text-sm"
+          >
+            <FileSpreadsheet size={17} /> Importar Planilha
+          </button>
 
           {!showForm && (
             <button
@@ -1111,6 +1124,22 @@ const Eventos: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Modal de Importação de Eventos via Planilha */}
+      <ModalImportarEventos
+        isOpen={modalImportarAberto}
+        onClose={() => setModalImportarAberto(false)}
+        onSucesso={(primeiroPeriodo) => {
+          if (
+            primeiroPeriodo &&
+            (primeiroPeriodo.mes !== currentMonth || primeiroPeriodo.ano !== currentYear)
+          ) {
+            setCurrentMonth(primeiroPeriodo.mes);
+            setCurrentYear(primeiroPeriodo.ano);
+          } else {
+            carregarEventos();
+          }
+        }}
+      />
     </div>
   );
 };

@@ -91,6 +91,19 @@ export interface Evento {
   corLiturgica?: string;
 }
 
+export interface ImportarEventosLoteRequest {
+  eventos: Evento[];
+  atualizarExistentes?: boolean;
+}
+
+export interface ImportarEventosLoteResponse {
+  criados: number;
+  atualizados: number;
+  ignorados: number;
+  eventosSalvos: Evento[];
+  erros: string[];
+}
+
 export interface Alocacao {
   id: number;
   eventoId: number;

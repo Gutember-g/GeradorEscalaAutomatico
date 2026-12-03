@@ -1,5 +1,13 @@
 import axios, { type AxiosRequestConfig } from 'axios';
-import type { Colaborador, Evento, Escala, RelatorioGeracao, Disponibilidade } from '../types';
+import type {
+  Colaborador,
+  Evento,
+  Escala,
+  RelatorioGeracao,
+  Disponibilidade,
+  ImportarEventosLoteRequest,
+  ImportarEventosLoteResponse
+} from '../types';
 
 const getApiBaseUrl = () => {
   let url = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
@@ -321,6 +329,9 @@ export const eventoService = {
 
   deletar: (id: number) =>
     api.delete<void>(`/eventos/${id}`).then(res => res.data),
+
+  importarLote: (payload: ImportarEventosLoteRequest) =>
+    api.post<ImportarEventosLoteResponse>('/eventos/importar-lote', payload).then(res => res.data),
 };
 
 export const escalaService = {
