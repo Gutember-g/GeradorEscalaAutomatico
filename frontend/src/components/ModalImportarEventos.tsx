@@ -57,6 +57,7 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
 
   const [itens, setItens] = useState<PreviewEventItem[]>([]);
   const [linhasIgnoradas, setLinhasIgnoradas] = useState<IgnoredEventRow[]>([]);
+  const [datasComAnoAjustado, setDatasComAnoAjustado] = useState(0);
   const [existentesMap, setExistentesMap] = useState<Map<string, Evento>>(new Map());
   const [errosImportacao, setErrosImportacao] = useState<string[]>([]);
 
@@ -99,6 +100,7 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
     setArquivo(null);
     setItens([]);
     setLinhasIgnoradas([]);
+    setDatasComAnoAjustado(0);
     setExistentesMap(new Map());
     setErrosImportacao([]);
     setIsDragging(false);
@@ -188,6 +190,7 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
       setExistentesMap(mapaExistentes);
       setItens(previewItems);
       setLinhasIgnoradas(parsed.linhasIgnoradas);
+      setDatasComAnoAjustado(parsed.datasComAnoAjustado);
       setPasso('previa');
     } catch (err) {
       console.error(err);
@@ -250,12 +253,32 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
       if (resposta.atualizados > 0) partesResumo.push(`${resposta.atualizados} atualizado(s)`);
       if (resposta.ignorados > 0) partesResumo.push(`${resposta.ignorados} ignorado(s)`);
 
-      // Determinar primeiro mês/ano importado para facilitar visualização na tela de Eventos
-      const datasSalvas = payloadEventos.map(e => e.data).sort();
+      // Determinar o período principal importado (mês com maior quantidade de eventos; desempate pela data mais cedo)
+      const contagemPorPeriodo = new Map<string, { ano: number; mes: number; qtd: number }>();
+      for (const evt of payloadEventos) {
+        if (!evt.data || evt.data.length < 7) continue;
+        const [anoStr, mesStr] = evt.data.split('-');
+        const ano = parseInt(anoStr, 10);
+        const mes = parseInt(mesStr, 10);
+        const chavePeriodo = `${anoStr}-${mesStr}`;
+        const atual = contagemPorPeriodo.get(chavePeriodo);
+        if (atual) {
+          atual.qtd++;
+        } else {
+          contagemPorPeriodo.set(chavePeriodo, { ano, mes, qtd: 1 });
+        }
+      }
+
       let primeiroPeriodo: { mes: number; ano: number } | undefined;
-      if (datasSalvas.length > 0) {
-        const [anoStr, mesStr] = datasSalvas[0].split('-');
-        primeiroPeriodo = { ano: parseInt(anoStr, 10), mes: parseInt(mesStr, 10) };
+      const periodosOrdenados = Array.from(contagemPorPeriodo.entries()).sort((a, b) => {
+        if (b[1].qtd !== a[1].qtd) return b[1].qtd - a[1].qtd;
+        return a[0].localeCompare(b[0]);
+      });
+      if (periodosOrdenados.length > 0) {
+        primeiroPeriodo = {
+          ano: periodosOrdenados[0][1].ano,
+          mes: periodosOrdenados[0][1].mes
+        };
       }
 
       if (resposta.erros && resposta.erros.length > 0) {
@@ -270,7 +293,7 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
       }
 
       toast.success(
-        `Importação concluída: ${partesResumo.join(', ') || 'nenhuma alteração'}!`,
+        `Importação concluída: ${partesResumo.join(', ') || 'nenhuma alteração'} (${resumo.mesesLabel})!`,
         { id: loadingToast }
       );
       onSucesso(primeiroPeriodo);
@@ -452,6 +475,17 @@ const ModalImportarEventos: React.FC<ModalImportarEventosProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Aviso de virada de ano corrigida automaticamente */}
+              {datasComAnoAjustado > 0 && (
+                <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl text-xs text-indigo-900 flex items-start gap-2.5">
+                  <Calendar size={16} className="text-indigo-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Virada de ano detectada automaticamente:</strong>{' '}
+                    {datasComAnoAjustado} data(s) de início de ano após Dezembro estavam com o ano anterior na planilha e foram ajustadas para o ano seguinte. Você pode editar qualquer data na tabela abaixo antes de confirmar.
+                  </div>
+                </div>
+              )}
 
               {/* Erros retornados pelo servidor (ex: limite de plano) */}
               {errosImportacao.length > 0 && (

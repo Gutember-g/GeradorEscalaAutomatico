@@ -13,6 +13,7 @@ export interface ParsedEventRow {
   vagasNecessarias: number;
   origemVagas: OrigemVagas;
   duplicadoNaPlanilha: boolean;
+  anoAjustadoAutomaticamente?: boolean;
 }
 
 export interface IgnoredEventRow {
@@ -26,6 +27,7 @@ export interface ParsedEventsResult {
   linhasIgnoradas: IgnoredEventRow[];
   colunasMinistroDetectadas: number;
   possuiColunaVagas: boolean;
+  datasComAnoAjustado: number;
 }
 
 export const CORES_LITURGICAS_PADRAO = [
@@ -322,7 +324,8 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
       eventos: [],
       linhasIgnoradas: [],
       colunasMinistroDetectadas: 0,
-      possuiColunaVagas: false
+      possuiColunaVagas: false,
+      datasComAnoAjustado: 0
     };
   }
 
@@ -402,7 +405,8 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
           }
         ],
         colunasMinistroDetectadas: 0,
-        possuiColunaVagas: false
+        possuiColunaVagas: false,
+        datasComAnoAjustado: 0
       };
     }
     colMap = {
@@ -421,6 +425,8 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
   const linhasIgnoradas: IgnoredEventRow[] = [];
   const chavesVistas = new Set<string>();
   let ultimaDataValida: string | null = null;
+  let anoDezembroVisto: number | null = null;
+  let datasComAnoAjustado = 0;
 
   for (let i = startDataIdx; i < rawRows.length; i++) {
     const row = rawRows[i];
@@ -439,6 +445,7 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
     const nomeLimpo = rawNome !== null && rawNome !== undefined ? String(rawNome).trim() : '';
     const horaNorm = normalizarHorarioEvento(rawHora);
     let dataNorm = normalizarDataEvento(rawData, defaultYear);
+    let anoAjustadoAutomaticamente = false;
 
     // Suporte a células mescladas verticalmente na coluna Data: herdar última data válida
     const dataEstaVazia = rawData === null || rawData === undefined || String(rawData).trim() === '';
@@ -446,7 +453,19 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
       dataNorm = ultimaDataValida;
     }
 
+    // Detectar virada de ano (ex: planilha de Dezembro/2026 seguida de 2026-01-01 gerada pelo Excel sem incrementar o ano)
     if (dataNorm) {
+      const [anoNum, mesNum, diaNum] = dataNorm.split('-').map(n => parseInt(n, 10));
+      if (mesNum === 12) {
+        anoDezembroVisto = anoNum;
+      } else if (anoDezembroVisto !== null && anoNum === anoDezembroVisto && mesNum <= 2) {
+        const dataAjustada = validarDataCalendario(anoNum + 1, mesNum, diaNum);
+        if (dataAjustada) {
+          dataNorm = dataAjustada;
+          anoAjustadoAutomaticamente = true;
+          datasComAnoAjustado++;
+        }
+      }
       ultimaDataValida = dataNorm;
     }
 
@@ -505,7 +524,8 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
       corLiturgica: corNorm,
       vagasNecessarias,
       origemVagas,
-      duplicadoNaPlanilha
+      duplicadoNaPlanilha,
+      anoAjustadoAutomaticamente
     });
   }
 
@@ -513,7 +533,8 @@ export function parseEventRows(rawRows: unknown[][], defaultYear = new Date().ge
     eventos,
     linhasIgnoradas,
     colunasMinistroDetectadas: colMap.ministroCols.length,
-    possuiColunaVagas: colMap.vagasCol !== -1
+    possuiColunaVagas: colMap.vagasCol !== -1,
+    datasComAnoAjustado
   };
 }
 
@@ -574,7 +595,8 @@ export async function parseEventSpreadsheetFile(
       eventos: [],
       linhasIgnoradas: [],
       colunasMinistroDetectadas: 0,
-      possuiColunaVagas: false
+      possuiColunaVagas: false,
+      datasComAnoAjustado: 0
     };
   }
 

@@ -103,11 +103,16 @@ describe('eventSpreadsheetParser', () => {
     expect(eventosComAsterisco).toHaveLength(3);
     expect(eventosComAsterisco.every(e => e.vagasNecessarias === 1)).toBe(true);
 
-    // Eventos com vírgula dentro de aspas preservam o nome completo
-    const santaMaria = result.eventos.find(e => e.data === '2026-01-01');
+    // Eventos com vírgula dentro de aspas preservam o nome completo e ajustam a virada de ano (2026-01-01 -> 2027-01-01)
+    expect(result.datasComAnoAjustado).toBe(4);
+    const santaMaria = result.eventos.find(e => e.data === '2027-01-01');
     expect(santaMaria?.nome).toBe('Solenidade - Santa Maria, Mãe de Deus');
     expect(santaMaria?.corLiturgica).toBe('Branco');
     expect(santaMaria?.vagasNecessarias).toBe(3);
+    expect(santaMaria?.anoAjustadoAutomaticamente).toBe(true);
+
+    const epifania = result.eventos.filter(e => e.data === '2027-01-03');
+    expect(epifania).toHaveLength(3);
   });
 
   it('deve suportar CSV separado por ponto e virgula com coluna explicita de Vagas', async () => {
