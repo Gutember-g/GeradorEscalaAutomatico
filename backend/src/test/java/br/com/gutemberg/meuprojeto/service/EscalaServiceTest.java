@@ -653,4 +653,73 @@ public class EscalaServiceTest {
         assertEquals(0, relatorio.getVagasPreenchidas());
         assertEquals(1, relatorio.getVagasRestantes());
     }
+
+    @Test
+    public void testPerfilExcetoSextaBloqueiaSextaELiberaDemaisDias() {
+        Colaborador cSemSexta = Colaborador.builder()
+                .id(1L)
+                .nome("Sem Sexta")
+                .perfilDisponibilidade("EXCETO_SEXTA")
+                .build();
+
+        Evento eQuinta = Evento.builder()
+                .id(1L)
+                .nome("Quinta")
+                .data(LocalDate.of(2026, 7, 9)) // Quinta-feira
+                .horaInicio(LocalTime.of(20, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Evento eSextaManha = Evento.builder()
+                .id(2L)
+                .nome("Sexta Manhã")
+                .data(LocalDate.of(2026, 7, 10)) // Sexta-feira
+                .horaInicio(LocalTime.of(8, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Evento eSextaNoite = Evento.builder()
+                .id(3L)
+                .nome("Sexta Noite")
+                .data(LocalDate.of(2026, 7, 10)) // Sexta-feira
+                .horaInicio(LocalTime.of(20, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Evento eSabado = Evento.builder()
+                .id(4L)
+                .nome("Sábado")
+                .data(LocalDate.of(2026, 7, 11)) // Sábado
+                .horaInicio(LocalTime.of(19, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Evento eDomingo = Evento.builder()
+                .id(5L)
+                .nome("Domingo")
+                .data(LocalDate.of(2026, 7, 12)) // Domingo
+                .horaInicio(LocalTime.of(9, 0))
+                .vagasNecessarias(1)
+                .build();
+
+        Escala escala = Escala.builder()
+                .id(1L)
+                .nome("Escala Julho")
+                .dataInicio(LocalDate.of(2026, 7, 1))
+                .dataFim(LocalDate.of(2026, 7, 31))
+                .eventos(List.of(eQuinta, eSextaManha, eSextaNoite, eSabado, eDomingo))
+                .build();
+
+        when(disponibilidadeRepository.findByEventoIn(anyCollection())).thenReturn(new ArrayList<>());
+
+        RelatorioGeracao relatorio = escalaService.gerarEscalaEmMemoria(escala, List.of(cSemSexta));
+
+        // Deve ser escalado em Quinta, Sábado e Domingo (3 vagas), e bloqueado em ambas as sextas (2 vagas restantes)
+        assertEquals(3, relatorio.getVagasPreenchidas());
+        assertEquals(2, relatorio.getVagasRestantes());
+        List<Long> eventosAlocados = escala.getAlocacoes().stream()
+                .map(a -> a.getEvento().getId())
+                .toList();
+        assertEquals(List.of(1L, 4L, 5L), eventosAlocados);
+    }
 }

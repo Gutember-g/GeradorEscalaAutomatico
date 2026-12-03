@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   converterParaYmd,
   normalizarHorario,
+  normalizarTextoBusca,
   expandirIntervalo,
   parseTextUnavailabilities,
+  parseSpreadsheetUnavailabilities,
   matchUnavailabilitiesWithEvents,
   type ParsedUnavailabilityEntry
 } from '../utils/unavailabilityParser';
@@ -184,6 +186,60 @@ describe('unavailabilityParser Utility', () => {
       expect(resultado.naoEncontrados).toHaveLength(2);
       expect(resultado.naoEncontrados[0].motivo).toContain('Nenhum evento cadastrado');
       expect(resultado.naoEncontrados[1].motivo).toContain('Nenhum evento cadastrado em 2026-11-06 às 20:00');
+    });
+  });
+
+  describe('parseSpreadsheetUnavailabilities', () => {
+    const criarCsv = (conteudo: string, nome = 'indisponibilidades.csv') => {
+      const bytes = new TextEncoder().encode(conteudo);
+      const file = new File([bytes], nome, { type: 'text/csv;charset=utf-8' });
+      if (typeof file.arrayBuffer !== 'function') {
+        Object.defineProperty(file, 'arrayBuffer', {
+          value: () => Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+        });
+      }
+      return file;
+    };
+
+    it('deve detectar quando a planilha enviada e o modelo de cadastro de Colaboradores (Nome/Telefone/Perfil)', async () => {
+      const csvErrado = [
+        'Nome;Telefone;Perfil',
+        'João Silva;(11) 99999-9999;Sem restrição'
+      ].join('\n');
+
+      await expect(
+        parseSpreadsheetUnavailabilities(criarCsv(csvErrado, 'modelo_importacao_colaboradores.csv'), DEFAULT_YEAR)
+      ).rejects.toThrow(/modelo de cadastro de Colaboradores/i);
+    });
+
+    it('deve ler CSV UTF-8 com ponto e virgula, acentos, cabecalho Nome/Data/Horario e intervalos', async () => {
+      const csvValido = [
+        'Nome;Data;Horário',
+        'João Silva;06/12/2026;09:00',
+        'Maria José;10/12/2026 a 11/12/2026;'
+      ].join('\n');
+
+      const entries = await parseSpreadsheetUnavailabilities(criarCsv(csvValido), DEFAULT_YEAR);
+      expect(entries).toHaveLength(3);
+      expect(entries[0]).toMatchObject({
+        colaborador: 'João Silva',
+        data: '2026-12-06',
+        horario: '09:00'
+      });
+      expect(entries[1]).toMatchObject({
+        colaborador: 'Maria José',
+        data: '2026-12-10',
+        horario: undefined
+      });
+      expect(entries[2]).toMatchObject({
+        colaborador: 'Maria José',
+        data: '2026-12-11',
+        horario: undefined
+      });
+    });
+
+    it('deve normalizar nomes sem diferenciar acentos, maiusculas e espacos duplicados', () => {
+      expect(normalizarTextoBusca('  João   da  Silva ')).toBe(normalizarTextoBusca('joao da silva'));
     });
   });
 });

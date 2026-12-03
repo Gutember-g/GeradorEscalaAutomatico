@@ -250,81 +250,166 @@ export function parseTextUnavailabilities(text: string, defaultYear: number): Pa
 }
 
 /**
+ * Remove acentos, converte para minúsculas e colapsa espaços extras para comparação segura de nomes e cabeçalhos.
+ */
+export function normalizarTextoBusca(valor?: unknown): string {
+  if (valor === null || valor === undefined) return '';
+  return String(valor)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function decodificarTextoCsv(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    text = new TextDecoder('windows-1252').decode(bytes);
+  }
+  return text.replace(/^\uFEFF/, '');
+}
+
+function detectarDelimitadorCsv(csvText: string): ',' | ';' {
+  const primeiraLinha = csvText.split(/\r?\n/).find(l => l.trim().length > 0) || '';
+  const semAspas = primeiraLinha.replace(/"[^"]*"/g, '');
+  const qtdPontoVirgula = (semAspas.match(/;/g) || []).length;
+  const qtdVirgula = (semAspas.match(/,/g) || []).length;
+  return qtdPontoVirgula > qtdVirgula ? ';' : ',';
+}
+
+/**
  * 1) IMPORTAR PLANILHA
- * Processa arquivo Excel (.xlsx) ou CSV.
- * Coluna A: Colaborador (opcional)
- * Coluna B: Data
- * Coluna C: Horário (opcional)
+ * Processa arquivo Excel (.xlsx/.xls) ou CSV.
+ * Detecta automaticamente cabeçalhos (Colaborador/Nome, Data, Horário) e suporta também layout posicional (A=Colaborador, B=Data, C=Horário).
  */
 export async function parseSpreadsheetUnavailabilities(file: File, defaultYear: number): Promise<ParsedUnavailabilityEntry[]> {
   const arrayBuffer = await file.arrayBuffer();
-  const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
+  const isCsv = file.name.toLowerCase().endsWith('.csv');
+
+  let workbook: XLSX.WorkBook;
+  if (isCsv) {
+    const csvText = decodificarTextoCsv(arrayBuffer);
+    const fs = detectarDelimitadorCsv(csvText);
+    workbook = XLSX.read(csvText, { type: 'string', raw: true, FS: fs });
+  } else {
+    // cellDates: false preserva o número serial exato do Excel, evitando deslocamento de fuso horário
+    workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: false });
+  }
 
   const firstSheetName = workbook.SheetNames[0];
   const worksheet = workbook.Sheets[firstSheetName];
   if (!worksheet) return [];
 
-  const rawRows: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true });
+  const rawRows: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' });
   if (!rawRows || rawRows.length === 0) return [];
 
-  const resultado: ParsedUnavailabilityEntry[] = [];
+  // Tentar detectar linha de cabeçalho nas primeiras 10 linhas não vazias
+  let headerRowIdx = -1;
+  let colabCol = -1;
+  let dataCol = -1;
+  let horaCol = -1;
+  let parecePlanilhaColaboradores = false;
 
-  for (let i = 0; i < rawRows.length; i++) {
+  const limiteBusca = Math.min(rawRows.length, 10);
+  for (let i = 0; i < limiteBusca; i++) {
     const row = rawRows[i];
     if (!row || row.length === 0) continue;
 
-    // Detectar cabeçalho na primeira linha
-    if (i === 0) {
-      const rowStr = row.map(c => String(c || '').toLowerCase().trim()).join(' ');
-      if (rowStr.includes('colaborador') || rowStr.includes('data') || rowStr.includes('dia') || rowStr.includes('horário') || rowStr.includes('hora')) {
-        continue; // Pular linha de cabeçalho
-      }
+    const norms = row.map(c => normalizarTextoBusca(c));
+    const idxColab = norms.findIndex(h =>
+      h === 'colaborador' || h === 'nome' || h === 'nome do colaborador' || h === 'ministro' || h === 'id' || h === 'colaborador/id'
+    );
+    const idxData = norms.findIndex(h =>
+      h === 'data' || h === 'datas' || h === 'dia' || h === 'indisponibilidade' || h === 'indisponibilidades' || h === 'data indisponivel'
+    );
+    const idxHora = norms.findIndex(h =>
+      h === 'horario' || h === 'hora' || h === 'hora inicio' || h === 'horario de inicio'
+    );
+    const temTelefoneOuPerfil = norms.some(h => h === 'telefone' || h === 'perfil' || h === 'whatsapp' || h === 'celular');
+
+    if (idxData !== -1) {
+      headerRowIdx = i;
+      colabCol = idxColab;
+      dataCol = idxData;
+      horaCol = idxHora;
+      break;
     }
 
-    // Identificar colunas:
-    // Se linha tiver 3 células preenchidas: A = Colaborador, B = Data, C = Horário
-    // Se linha tiver 2 células:
-    //   - Se célula 0 for data e célula 1 for horário -> sem Colaborador
-    //   - Se célula 0 for texto de nome e célula 1 for data -> com Colaborador, sem Horário
-    // Se linha tiver 1 célula: B = Data (sem Colaborador, sem Horário)
+    if (idxColab !== -1 && temTelefoneOuPerfil) {
+      parecePlanilhaColaboradores = true;
+      break;
+    }
+  }
+
+  if (parecePlanilhaColaboradores) {
+    throw new Error(
+      'Esta planilha parece ser o modelo de cadastro de Colaboradores (colunas Nome / Telefone / Perfil). Para importar indisponibilidades, clique em "Baixar modelo" dentro desta janela (colunas: Colaborador, Data, Horário).'
+    );
+  }
+
+  const resultado: ParsedUnavailabilityEntry[] = [];
+  const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
+
+  for (let i = startRow; i < rawRows.length; i++) {
+    const row = rawRows[i];
+    if (!row || row.length === 0) continue;
+
+    const temAlgumValor = row.some(c => c !== undefined && c !== null && String(c).trim() !== '');
+    if (!temAlgumValor) continue;
+
     let colabValor: any = undefined;
     let dataValor: any = undefined;
     let horaValor: any = undefined;
 
-    const cell0 = row[0];
-    const cell1 = row[1];
-    const cell2 = row[2];
+    if (headerRowIdx !== -1 && dataCol !== -1) {
+      colabValor = colabCol !== -1 ? row[colabCol] : undefined;
+      dataValor = row[dataCol];
+      horaValor = horaCol !== -1 ? row[horaCol] : undefined;
+    } else {
+      // Fallback posicional quando a planilha não possui cabeçalho explícito
+      const cell0 = row[0];
+      const cell1 = row[1];
+      const cell2 = row[2];
 
-    const cell0IsDate = converterParaYmd(cell0, defaultYear) !== null;
-    const cell1IsDate = converterParaYmd(cell1, defaultYear) !== null;
+      const cell0IsDate = converterParaYmd(cell0, defaultYear) !== null;
+      const cell1IsDate = converterParaYmd(cell1, defaultYear) !== null;
+      const cell1NotEmpty = cell1 !== undefined && cell1 !== null && String(cell1).trim() !== '';
+      const cell2NotEmpty = cell2 !== undefined && cell2 !== null && String(cell2).trim() !== '';
 
-    if (row.length >= 3 && (cell1 !== undefined || cell2 !== undefined)) {
-      colabValor = cell0;
-      dataValor = cell1;
-      horaValor = cell2;
-    } else if (row.length === 2) {
-      if (cell0IsDate) {
-        dataValor = cell0;
-        horaValor = cell1;
-      } else if (cell1IsDate) {
+      if (cell1NotEmpty && cell2NotEmpty) {
         colabValor = cell0;
         dataValor = cell1;
+        horaValor = cell2;
+      } else if (cell1NotEmpty) {
+        if (cell0IsDate) {
+          dataValor = cell0;
+          horaValor = cell1;
+        } else if (cell1IsDate) {
+          colabValor = cell0;
+          dataValor = cell1;
+        } else {
+          colabValor = cell0;
+          dataValor = cell1;
+        }
       } else {
         dataValor = cell0;
-        horaValor = cell1;
       }
-    } else {
-      dataValor = cell0;
     }
 
     if (dataValor === undefined || dataValor === null || String(dataValor).trim() === '') {
-      continue; // Ignorar linhas em branco
+      continue; // Ignorar linhas sem data preenchida
     }
 
-    const colabNome = colabValor ? String(colabValor).trim() : undefined;
+    const colabNome = colabValor !== undefined && colabValor !== null && String(colabValor).trim() !== ''
+      ? String(colabValor).trim()
+      : undefined;
     const dataYmd = converterParaYmd(dataValor, defaultYear);
     const horaNorm = normalizarHorario(horaValor);
-    const rawInput = `Linha ${i + 1}: ${[colabNome, dataValor, horaValor].filter(Boolean).join(' | ')}`;
+    const rawInput = `Linha ${i + 1}: ${[colabNome, dataValor, horaValor].filter(v => v !== undefined && v !== null && String(v).trim() !== '').join(' | ')}`;
 
     if (dataYmd) {
       resultado.push({
@@ -333,6 +418,17 @@ export async function parseSpreadsheetUnavailabilities(file: File, defaultYear: 
         horario: horaNorm,
         rawInput
       });
+    } else if (typeof dataValor === 'string' && /[,;]|\s(?:a|até)\s|-/i.test(dataValor)) {
+      // Suportar múltiplas datas ou intervalos escritos na célula de Data (ex: "06/12, 13/12" ou "10/12 a 14/12")
+      const expandidas = parseTextUnavailabilities(dataValor, defaultYear);
+      for (const item of expandidas) {
+        resultado.push({
+          colaborador: colabNome,
+          data: item.data,
+          horario: item.horario || horaNorm,
+          rawInput: item.data ? rawInput : `Data inválida na linha ${i + 1}: ${String(dataValor)}`
+        });
+      }
     } else {
       resultado.push({
         colaborador: colabNome,

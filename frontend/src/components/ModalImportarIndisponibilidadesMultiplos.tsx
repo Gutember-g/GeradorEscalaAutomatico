@@ -18,6 +18,7 @@ import {
   parseSpreadsheetUnavailabilities,
   gerarModeloPlanilhaExcel,
   matchUnavailabilitiesWithEvents,
+  normalizarTextoBusca,
   type ParsedUnavailabilityEntry
 } from '../utils/unavailabilityParser';
 import { colaboradorService, eventoService } from '../services/api';
@@ -142,10 +143,10 @@ const ModalImportarIndisponibilidadesMultiplos: React.FC<ModalImportarIndisponib
           continue;
         }
 
-        const termo = entry.colaborador.toLowerCase().trim();
-        // Casar colaborador por ID ou nome
+        const termo = normalizarTextoBusca(entry.colaborador);
+        // Casar colaborador por ID ou nome (ignorando acentos, maiúsculas e espaços duplicados)
         const encontrado = colaboradores.find(
-          c => String(c.id) === termo || c.nome.toLowerCase().trim() === termo
+          c => String(c.id) === termo || normalizarTextoBusca(c.nome) === termo
         );
 
         if (!encontrado) {
@@ -171,6 +172,9 @@ const ModalImportarIndisponibilidadesMultiplos: React.FC<ModalImportarIndisponib
           eventosAfetadosIds: match.eventosAfetados.map(e => e.eventoId),
           regrasTotal: info.entries.length
         });
+        for (const unmatched of match.naoEncontrados) {
+          linhasNaoReconhecidas.push(`${unmatched.rawInput} (${unmatched.motivo})`);
+        }
       }
 
       setPrevisoes(listaPrevisoes);
@@ -178,7 +182,7 @@ const ModalImportarIndisponibilidadesMultiplos: React.FC<ModalImportarIndisponib
       setPasso('previa');
     } catch (err: any) {
       console.error(err);
-      toast.error('Erro ao processar a planilha. Verifique a formatação do arquivo.');
+      toast.error(err?.message || 'Erro ao processar a planilha. Verifique a formatação do arquivo.');
     } finally {
       setProcessando(false);
     }

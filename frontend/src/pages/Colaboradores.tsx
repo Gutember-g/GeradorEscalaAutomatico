@@ -344,6 +344,9 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
     if (s.includes('somente domingo') || s.includes('so domingo')) {
       return 'SOMENTE_DOMINGOS';
     }
+    if (s.includes('sexta') && (s.includes('nao') || s.includes('exceto') || s.includes('sem ') || s.includes('sem_') || s.includes('menos'))) {
+      return 'EXCETO_SEXTA';
+    }
     if (s.includes('sexta') && (s.includes('fim') || s.includes('fins') || s.includes('sabado') || s.includes('domingo'))) {
       return 'SEXTA_NOITE_FINS_DE_SEMANA';
     }
@@ -662,14 +665,16 @@ const Colaboradores: React.FC<ColaboradoresProps> = ({ onSelectColaboradorForDis
             <button
               onClick={handleBaixarModelo}
               className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 px-4 rounded-xl transition duration-200 shadow-xs border border-slate-200 text-xs cursor-pointer active:scale-95"
+              title="Baixar planilha modelo para cadastrar equipe (Nome, Telefone, Perfil)"
             >
-              <Download size={14} /> Baixar Modelo
+              <Download size={14} /> Modelo Cadastro
             </button>
             <label
               htmlFor="import-file-input"
               className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl transition duration-200 shadow-xs text-xs cursor-pointer active:scale-95"
+              title="Importar lista de cadastro via planilha (.xlsx / .csv)"
             >
-              <Upload size={14} /> Importar Planilha
+              <Upload size={14} /> Importar Cadastro
             </label>
             <input
               type="file"

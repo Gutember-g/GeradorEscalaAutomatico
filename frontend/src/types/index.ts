@@ -10,6 +10,7 @@ export type PerfilDisponibilidade =
   | 'FINS_DE_SEMANA'
   | 'SOMENTE_SEXTA_NOITE'
   | 'SEXTA_NOITE_FINS_DE_SEMANA'
+  | 'EXCETO_SEXTA'
   | 'PERSONALIZADO';
 
 export interface PerfilConfig {
@@ -62,6 +63,13 @@ export const PERFIS_DISPONIBILIDADE: PerfilConfig[] = [
     badgeBg: 'bg-cyan-50',
     badgeText: 'text-cyan-700',
     badgeBorder: 'border-cyan-200'
+  },
+  {
+    id: 'EXCETO_SEXTA',
+    label: 'Não pode às sextas-feiras',
+    badgeBg: 'bg-rose-50',
+    badgeText: 'text-rose-700',
+    badgeBorder: 'border-rose-200'
   },
   {
     id: 'PERSONALIZADO',

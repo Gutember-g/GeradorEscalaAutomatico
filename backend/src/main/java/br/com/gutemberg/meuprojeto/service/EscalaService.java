@@ -467,6 +467,9 @@ public class EscalaService {
                 }
                 return false;
 
+            case "EXCETO_SEXTA":
+                return day != java.time.DayOfWeek.FRIDAY;
+
             default:
                 return true;
         }
@@ -500,6 +503,9 @@ public class EscalaService {
         }
         if (s.contains("SOMENTE DOMINGO") || s.contains("SOMENTE_DOMINGO")) {
             return "SOMENTE_DOMINGOS";
+        }
+        if (s.contains("SEXTA") && (s.contains("NAO") || s.contains("EXCETO") || s.contains("SEM ") || s.contains("SEM_") || s.contains("MENOS"))) {
+            return "EXCETO_SEXTA";
         }
         if (s.contains("SEXTA") && (s.contains("FIM") || s.contains("FINS") || s.contains("SABADO"))) {
             return "SEXTA_NOITE_FINS_DE_SEMANA";

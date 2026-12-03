@@ -237,6 +237,7 @@ const DisponibilidadeColaborador: React.FC<DisponibilidadeColaboradorProps> = ({
                            colaboradorInfo.perfilDisponibilidade === 'FINS_DE_SEMANA' ? 'Fins de semana' :
                            colaboradorInfo.perfilDisponibilidade === 'SOMENTE_SEXTA_NOITE' ? 'Somente sexta à noite' :
                            colaboradorInfo.perfilDisponibilidade === 'SEXTA_NOITE_FINS_DE_SEMANA' ? 'Sexta à noite + fins de semana' :
+                           colaboradorInfo.perfilDisponibilidade === 'EXCETO_SEXTA' ? 'Não pode às sextas-feiras' :
                            'Personalizado'}
                 </span>
               )}
